@@ -1,0 +1,14 @@
+__pycache__
+*.egg-info
+dickens/
+thryve_dev/
+.idea/
+dist/
+env/
+ignore_this.txt
+.venv/
+*.ignore.*
+.ruff_cache/
+gui/
+*.log
+.env

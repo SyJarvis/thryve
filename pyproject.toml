@@ -1,0 +1,58 @@
+[project]
+name = "thryve"
+version = "0.1.1"
+description = "A modular framework for multi-LLM agents, tools, and workflows"
+authors = [
+    {name = "SyJarvis", email = "jarvisshangye@gmail.com"}
+]
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+keywords = ["llm", "agent", "tool-calling", "framework", "ai"]
+dependencies = [
+    "openai>=1.0",
+    "httpx>=0.25",
+]
+
+[project.optional-dependencies]
+all = [
+    "aiosqlite>=0.19",
+    "tiktoken>=0.5",
+]
+transformers = [
+    "transformers>=4.36",
+    "torch>=2.0",
+]
+llama = [
+    "llama-cpp-python>=0.2",
+]
+dev = [
+    "pytest>=7.0",
+    "pytest-asyncio>=0.21",
+]
+
+[project.urls]
+Homepage = "https://github.com/SyJarvis/thryve"
+Repository = "https://github.com/SyJarvis/thryve"
+
+[tool.poetry]
+packages = [{include = "thryve", from = "src"}]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
