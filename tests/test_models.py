@@ -1,11 +1,11 @@
 """Tests for core data models."""
 
-from thryve.core.context.models import (
-    BackendInfo,
+from thryve.context.models import (
     ChatResponse,
     FinishReason,
     ImagePart,
     Message,
+    ProviderInfo,
     TextPart,
     ToolCall,
     ToolResult,
@@ -59,9 +59,9 @@ class TestChatResponse:
         assert resp.finish_reason == FinishReason.TOOL_CALLS
 
 
-class TestBackendInfo:
+class TestProviderInfo:
     def test_info(self):
-        info = BackendInfo(provider="openai", model="gpt-4o-mini", supports_tools=True)
+        info = ProviderInfo(provider="openai", model="gpt-4o-mini", supports_tools=True)
         assert info.provider == "openai"
         assert info.supports_tools is True
         assert info.supports_vision is False

@@ -3,7 +3,7 @@
 import os
 import tempfile
 
-from thryve.core.memory.manager import MemoryManager
+from thryve.memory.manager import MemoryManager
 
 
 class TestMemoryManager:
@@ -32,6 +32,5 @@ class TestMemoryManager:
         mm, _ = self._make_manager()
         mm.append_to_short_term("Some old data")
         deleted = mm.compact()
-        # Nothing should be deleted since data is fresh.
         assert deleted == 0
         mm.close()
