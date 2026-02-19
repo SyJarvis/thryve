@@ -7,6 +7,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any, Self
 
+from thryve.config.vision import VISION_PATTERNS
 from thryve.providers.base import Provider
 from thryve.providers.ollama.param import OllamaProviderParam
 from thryve.context.models import (
@@ -22,13 +23,6 @@ from thryve.context.models import (
 from thryve.utils import get_logger
 
 logger = get_logger("providers.ollama")
-
-# Model name patterns that are known to support vision.
-_VISION_PATTERNS = (
-    "llava", "bakllava", "qwen-vl", "qwen2-vl", "minicpm-v",
-    "moondream", "llama3.2-vision", "granite3.2-vision",
-)
-
 
 class OllamaProvider(Provider):
     """Concrete provider talking to a local Ollama instance via HTTP.
@@ -228,4 +222,4 @@ class OllamaProvider(Provider):
 
     def supports_vision(self, model: str) -> bool:
         m = model.lower()
-        return any(pattern in m for pattern in _VISION_PATTERNS)
+        return any(pattern in m for pattern in VISION_PATTERNS)

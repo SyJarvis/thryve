@@ -23,7 +23,7 @@ def get_logger(name: str) -> logging.Logger:
             logging.Formatter("[%(asctime)s] %(name)s %(levelname)s: %(message)s", datefmt="%H:%M:%S")
         )
         logger.addHandler(handler)
-        logger.setLevel(logging.INFO)
+        logger.setLevel(logging.WARNING)
     return logger
 
 

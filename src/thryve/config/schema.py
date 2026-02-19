@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +32,8 @@ class ProviderConfig(BaseModel):
 
     base_url: str
     api_key: str = ""
+    temperature: float | None = None
+    max_tokens: int | None = None
     models: list[str | ModelConfig] = Field(default_factory=list)
 
 
@@ -82,10 +85,34 @@ class AgentConfig(BaseModel):
 class MemoryConfig(BaseModel):
     """Memory subsystem settings."""
 
+    model_config = ConfigDict(extra="forbid")
+
     storage_path: str = "~/.thryve/data/memory.db"
+    markdown_path: str = "~/.thryve/data/memory"
     short_term_retention_days: int = Field(default=7, ge=1)
-    vector_weight: float = Field(default=0.7, ge=0.0, le=1.0)
-    bm25_weight: float = Field(default=0.3, ge=0.0, le=1.0)
+    enable_fts: bool = True
+
+
+class ContextBlocksConfig(BaseModel):
+    """Per-block token budgets for the context window.
+
+    Each value is a hard upper limit in tokens.  When ``None``, the budget
+    is computed automatically from ``ContextConfig.max_tokens`` using
+    built-in default ratios (system 15%, memory 20%, conversation 50%,
+    user_input 15%).
+    """
+
+    system_identity: int | None = None
+    memory: int | None = None
+    conversation: int | None = None
+    user_input: int | None = None
+
+
+class ContextCompressionConfig(BaseModel):
+    """Strategy-specific knobs for context compression."""
+
+    recent_keep: int = Field(default=4, ge=1)
+    extract_threshold: int = Field(default=2, ge=0)
 
 
 class ContextConfig(BaseModel):
@@ -93,6 +120,17 @@ class ContextConfig(BaseModel):
 
     max_tokens: int = Field(default=8000, ge=1)
     compression: str = "truncate"
+    blocks: ContextBlocksConfig = Field(default_factory=ContextBlocksConfig)
+    compression_config: ContextCompressionConfig = Field(
+        default_factory=ContextCompressionConfig,
+    )
+
+
+class MultimodalConfig(BaseModel):
+    """Multimodal (VLM) limits and behaviour."""
+
+    max_images: int = Field(default=10, ge=1)
+    max_file_size_mb: float = Field(default=20.0, gt=0)
 
 
 class Config(BaseSettings):
@@ -114,3 +152,15 @@ class Config(BaseSettings):
     context: ContextConfig = Field(default_factory=ContextConfig)
     routing: RoutingConfig = Field(default_factory=RoutingConfig)
     tool_models: ToolModelsConfig = Field(default_factory=ToolModelsConfig)
+    multimodal: MultimodalConfig = Field(default_factory=MultimodalConfig)
+
+    @classmethod
+    def from_env(cls) -> Config:
+        """Load config from environment variables (THRYVE_*)."""
+        return cls()
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> Config:
+        """Load config from a YAML/JSON file. See :func:`thryve.config.load_config`."""
+        from thryve.config.loader import load_config
+        return load_config(path)

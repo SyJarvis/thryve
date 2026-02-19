@@ -38,8 +38,14 @@ def create_llm(config: Config) -> LLMAdapter:
         params["api_key"] = provider_cfg.api_key
     if provider_cfg.base_url:
         params["base_url"] = provider_cfg.base_url
-    params["temperature"] = config.agent.temperature
-    if config.agent.max_tokens:
+    # Provider config takes precedence over agent config
+    if provider_cfg.temperature is not None:
+        params["temperature"] = provider_cfg.temperature
+    else:
+        params["temperature"] = config.agent.temperature
+    if provider_cfg.max_tokens is not None:
+        params["max_tokens"] = provider_cfg.max_tokens
+    elif config.agent.max_tokens:
         params["max_tokens"] = config.agent.max_tokens
 
     return ProviderAdapter(provider_name, params)
