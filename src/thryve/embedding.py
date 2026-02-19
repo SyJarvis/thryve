@@ -1,55 +1,52 @@
-"""Top-level embedding facade."""
+"""Top-level embedding facade.
+
+:func:`create_embedding` resolves the embedding model from config following a
+three-tier priority (see :meth:`ToolModelFactory.create_embed`):
+
+1. ``config.tool_models.embed``  — explicit ``"provider/model"`` reference.
+2. First ``ModelConfig`` with ``role="embed"`` in any provider's ``models``.
+3. No embed model → returns ``None``; memory falls back to keyword-only search.
+"""
 
 from __future__ import annotations
 
-from typing import Any
-
-from thryve.config.schema import Config, ProviderConfig
-from thryve.providers.adapter import ProviderAdapter
+from thryve.config.schema import Config
+from thryve.tool_models.base import EmbedProvider
+from thryve.tool_models.factory import ToolModelFactory
 from thryve.utils import run_sync
 
 
 class EmbeddingModel:
-    """Thin wrapper that provides a synchronous ``embed()`` callable for the memory system.
+    """Synchronous ``embed()`` callable for the memory system.
 
-    Internally delegates to the async ``ProviderAdapter.embed()`` via
-    :func:`run_sync` so that callers do not need to manage event loops.
+    Wraps an :class:`EmbedProvider` and bridges its async interface via
+    :func:`run_sync` so that callers (e.g. :class:`MemoryManager`) do not
+    need to manage event loops.
     """
 
-    def __init__(self, adapter: ProviderAdapter, model: str | None = None) -> None:
-        self._adapter = adapter
-        self._model = model
+    def __init__(self, provider: EmbedProvider) -> None:
+        self._provider = provider
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        kwargs: dict[str, Any] = {}
-        if self._model:
-            kwargs["model"] = self._model
-        return run_sync(self._adapter.embed(texts, **kwargs))
+        return run_sync(self._provider.embed(texts))
 
     def __call__(self, texts: list[str]) -> list[list[float]]:
         return self.embed(texts)
 
+    @property
+    def info(self):
+        """Return metadata about the underlying embedding model."""
+        return self._provider.get_info()
 
-def create_embedding(config: Config) -> EmbeddingModel:
-    """Create an :class:`EmbeddingModel` from *config*.
 
-    Uses the same provider/model as the agent config.  In the future this
-    may be split into its own config section.
+def create_embedding(config: Config) -> EmbeddingModel | None:
+    """Create an :class:`EmbeddingModel` from *config*, or ``None`` if no
+    embedding model is configured.
+
+    Delegates resolution to :class:`ToolModelFactory` which applies the
+    three-tier priority described in this module's docstring.
     """
-    import thryve.providers  # noqa: F401 — ensure providers are registered
-
-    from thryve.llm import _parse_model_ref
-
-    provider_name, model_name = _parse_model_ref(config.agent.model)
-    provider_cfg = config.providers.get(provider_name)
-    if provider_cfg is None:
-        provider_cfg = ProviderConfig(base_url="")
-
-    params: dict[str, Any] = {"model": model_name}
-    if provider_cfg.api_key:
-        params["api_key"] = provider_cfg.api_key
-    if provider_cfg.base_url:
-        params["base_url"] = provider_cfg.base_url
-
-    adapter = ProviderAdapter(provider_name, params)
-    return EmbeddingModel(adapter, model=model_name)
+    provider = ToolModelFactory.create_embed(config)
+    if provider is None:
+        return None
+    return EmbeddingModel(provider)
