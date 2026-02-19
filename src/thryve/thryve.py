@@ -21,6 +21,7 @@ from thryve.tools.models import Tool
 from thryve.tools.registry import ToolRegistry
 from thryve.embedding import EmbeddingModel, create_embedding
 from thryve.llm import create_llm
+from thryve.tool_models.base import OCRProvider
 from thryve.utils import get_logger
 
 logger = get_logger("thryve")
@@ -60,8 +61,9 @@ class Thryve:
 
         # 1. LLM (no deps)
         self.llm: ProviderAdapter = self._init_llm()
-        # 2. Embedding
-        self.embedding: EmbeddingModel = self._init_embedding()
+        # 2. Tool models (embed, OCR, …)
+        self.embedding: EmbeddingModel | None = self._init_embedding()
+        self.ocr: OCRProvider | None = self._init_tool_models()
         # 3. Memory (depends on embedding)
         self.memory: MemoryManager = self._init_memory()
         # 4. Context
@@ -73,7 +75,11 @@ class Thryve:
         # 7. Graph executor
         self.graph_executor = GraphExecutor()
 
-        logger.info("Thryve initialised (provider=%s)", self.llm.get_info().provider)
+        logger.info(
+            "Thryve initialised (provider=%s, embed=%s)",
+            self.llm.get_info().provider,
+            self.embedding.info.model if self.embedding else "none",
+        )
 
     # ------------------------------------------------------------------
     # Subsystem initialisation
@@ -82,12 +88,26 @@ class Thryve:
     def _init_llm(self) -> ProviderAdapter:
         return create_llm(self.config)
 
-    def _init_embedding(self) -> EmbeddingModel:
+    def _init_embedding(self) -> EmbeddingModel | None:
         try:
-            return create_embedding(self.config)
-        except Exception:
-            logger.warning("Embedding model could not be initialised; memory will use keyword-only search")
-            return None  # type: ignore[return-value]
+            model = create_embedding(self.config)
+            if model is None:
+                logger.info(
+                    "No embed model configured (tool_models.embed or role=embed); "
+                    "memory will use keyword-only search"
+                )
+            return model
+        except Exception as exc:
+            logger.warning("Embedding model init failed (%s); falling back to keyword-only search", exc)
+            return None
+
+    def _init_tool_models(self) -> OCRProvider | None:
+        """Initialise optional tool models beyond embedding.
+
+        Currently a hook for Phase 1.4 (OCR).  Additional tool models
+        (reranker, STT, …) should be resolved here and stored as attributes.
+        """
+        return None  # Phase 1.4 will populate OCR here
 
     def _init_memory(self) -> MemoryManager:
         emb_fn = self.embedding.embed if self.embedding else None
