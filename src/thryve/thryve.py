@@ -6,25 +6,38 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Any, Callable
 
-from thryve.config import ThryveConfig
-from thryve.core.agent.agent import Agent
-from thryve.core.agent.models import LoopConfig, TurnResult
-from thryve.core.agent.multi_agent import MultiAgentOrchestrator
-from thryve.core.backends.adapter import BackendAdapter
-from thryve.core.context.manager import ContextManager
-from thryve.core.context.models import BackendInfo, Message
-from thryve.core.graph.executor import GraphExecutor
-from thryve.core.graph.graph import Graph
-from thryve.core.memory.manager import MemoryManager
-from thryve.core.memory.types import MemoryChunk
-from thryve.core.tools.models import Tool
-from thryve.core.tools.registry import ToolRegistry
+from thryve.config.schema import Config
+from thryve.agent.agent import Agent
+from thryve.agent.models import LoopConfig, TurnResult
+from thryve.agent.multi_agent import MultiAgentOrchestrator
+from thryve.providers.adapter import ProviderAdapter
+from thryve.context.manager import ContextManager
+from thryve.context.models import Message, ProviderInfo
+from thryve.graph.executor import GraphExecutor
+from thryve.graph.graph import Graph
+from thryve.memory.manager import MemoryManager
+from thryve.memory.types import MemoryChunk
+from thryve.tools.models import Tool
+from thryve.tools.registry import ToolRegistry
 from thryve.embedding import EmbeddingModel, create_embedding
 from thryve.llm import create_llm
-from thryve.memory import create_memory
 from thryve.utils import get_logger
 
 logger = get_logger("thryve")
+
+
+def _create_memory(
+    config: Config,
+    embedding_fn: Callable[[list[str]], list[list[float]]] | None = None,
+) -> MemoryManager:
+    """Create a :class:`MemoryManager` from config."""
+    return MemoryManager(
+        storage_path=config.memory.storage_path,
+        embedding_fn=embedding_fn,
+        short_term_retention_days=config.memory.short_term_retention_days,
+        vector_weight=config.memory.vector_weight,
+        bm25_weight=config.memory.bm25_weight,
+    )
 
 
 class Thryve:
@@ -33,27 +46,25 @@ class Thryve:
     Initializes LLM, embedding, memory, context, agent, and graph subsystems
     in the correct dependency order and exposes a unified public API.
 
-    All public methods default to **synchronous** (blocking) for ease of use
-    in REPLs and scripts.  Async variants are available with an ``_async``
-    suffix.
-
     Usage::
 
-        thryve = Thryve(ThryveConfig.from_env())
-        reply = thryve.chat("Hello!")
+        from thryve import Thryve
+        from thryve.config import load_config
+
+        app = Thryve()
+        reply = app.chat("Hello!")
     """
 
-    def __init__(self, config: ThryveConfig | None = None) -> None:
-        self.config = config or ThryveConfig()
+    def __init__(self, config: Config | None = None) -> None:
+        self.config = config or Config()
 
-        # Strict initialization order (per DESIGN.md §5.2):
         # 1. LLM (no deps)
-        self.llm: BackendAdapter = self._init_llm()
-        # 2. Embedding (depends on backend config)
+        self.llm: ProviderAdapter = self._init_llm()
+        # 2. Embedding
         self.embedding: EmbeddingModel = self._init_embedding()
         # 3. Memory (depends on embedding)
         self.memory: MemoryManager = self._init_memory()
-        # 4. Context (depends on memory – for archive strategy)
+        # 4. Context
         self.context: ContextManager = self._init_context()
         # 5. Tools
         self._tool_registry = ToolRegistry()
@@ -62,33 +73,34 @@ class Thryve:
         # 7. Graph executor
         self.graph_executor = GraphExecutor()
 
-        logger.info("Thryve initialised (backend=%s)", self.llm.get_info().provider)
+        logger.info("Thryve initialised (provider=%s)", self.llm.get_info().provider)
 
     # ------------------------------------------------------------------
     # Subsystem initialisation
     # ------------------------------------------------------------------
 
-    def _init_llm(self) -> BackendAdapter:
-        return create_llm(self.config.llm)
+    def _init_llm(self) -> ProviderAdapter:
+        return create_llm(self.config)
 
     def _init_embedding(self) -> EmbeddingModel:
         try:
-            return create_embedding(self.config.embedding)
+            return create_embedding(self.config)
         except Exception:
             logger.warning("Embedding model could not be initialised; memory will use keyword-only search")
             return None  # type: ignore[return-value]
 
     def _init_memory(self) -> MemoryManager:
         emb_fn = self.embedding.embed if self.embedding else None
-        return create_memory(self.config.memory, embedding_fn=emb_fn)
+        return _create_memory(self.config, embedding_fn=emb_fn)
 
     def _init_context(self) -> ContextManager:
-        from thryve.core.context.compression import get_strategy
+        from thryve.context.compression import get_strategy
 
+        compression = self.config.context.compression
         strategy = get_strategy(
-            self.config.context.compression_strategy,
+            compression,
             llm=self.llm,
-        ) if self.config.context.compression_strategy == "summarize" else get_strategy("truncate")
+        ) if compression == "summarize" else get_strategy("truncate")
 
         return ContextManager(
             max_tokens=self.config.context.max_tokens,
@@ -99,16 +111,8 @@ class Thryve:
     # Chat interface
     # ==================================================================
 
-    # ---- async (core implementation) ---------------------------------
-
     async def chat_async(self, message: str, session_id: str | None = None) -> str:
-        """Async LLM chat with optional memory retrieval.
-
-        1. Search memory for relevant context.
-        2. Build the message list.
-        3. Call the LLM.
-        4. Store the exchange in short-term memory.
-        """
+        """Async LLM chat with optional memory retrieval."""
         memories: list[MemoryChunk] = []
         try:
             memories = self.memory.search(message, top_k=5)
@@ -116,7 +120,7 @@ class Thryve:
             pass
 
         messages = self._build_messages(message, memories)
-        response = await self.llm.generate_async(messages)
+        response = await self.llm.chat(messages)
 
         try:
             self.memory.append_to_short_term(f"User: {message}")
@@ -129,11 +133,7 @@ class Thryve:
     async def chat_stream_async(
         self, message: str, session_id: str | None = None,
     ) -> AsyncIterator[str]:
-        """Async streaming chat – yields text chunks as they arrive.
-
-        Memory is retrieved before the call and the full reply is
-        persisted to short-term memory after the stream ends.
-        """
+        """Async streaming chat – yields text chunks as they arrive."""
         memories: list[MemoryChunk] = []
         try:
             memories = self.memory.search(message, top_k=5)
@@ -141,7 +141,7 @@ class Thryve:
             pass
         messages = self._build_messages(message, memories)
         full_content: list[str] = []
-        async for chunk in self.llm.generate_stream(messages):
+        async for chunk in self.llm.chat_stream(messages):
             full_content.append(chunk)
             yield chunk
         full_text = "".join(full_content)
@@ -169,14 +169,9 @@ class Thryve:
         """Async DAG workflow execution."""
         return await self.graph_executor.execute(graph, inputs)
 
-    # ---- sync (default, no suffix) -----------------------------------
+    # ---- sync wrappers ------------------------------------------------
 
     def chat(self, message: str, session_id: str | None = None) -> str:
-        """Send a message and get a reply (synchronous, blocking).
-
-        This is the default entry point.  For async usage, see
-        :meth:`chat_async`.
-        """
         return asyncio.run(self.chat_async(message, session_id=session_id))
 
     def chat_stream(
@@ -185,18 +180,6 @@ class Thryve:
         session_id: str | None = None,
         callback: Callable[[str], None] | None = None,
     ) -> str:
-        """Streaming chat (synchronous).
-
-        Calls *callback* for each text chunk as it arrives, then returns the
-        full reply as a string.  For async usage, see :meth:`chat_stream_async`.
-
-        Example::
-
-            reply = thryve.chat_stream(
-                "什么是大语言模型",
-                callback=lambda c: print(c, end="", flush=True),
-            )
-        """
         full: list[str] = []
 
         async def _consume() -> str:
@@ -214,10 +197,6 @@ class Thryve:
         agent_name: str = "default",
         **kwargs: Any,
     ) -> TurnResult:
-        """Run an agent that can use registered tools (synchronous).
-
-        For async usage, see :meth:`chat_with_agent_async`.
-        """
         return asyncio.run(self.chat_with_agent_async(message, agent_name=agent_name, **kwargs))
 
     def execute_graph(
@@ -225,10 +204,6 @@ class Thryve:
         graph: Graph,
         inputs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Execute a DAG workflow (synchronous).
-
-        For async usage, see :meth:`execute_graph_async`.
-        """
         return asyncio.run(self.execute_graph_async(graph, inputs))
 
     # ==================================================================
@@ -265,7 +240,7 @@ class Thryve:
     # Introspection
     # ==================================================================
 
-    def get_llm_info(self) -> BackendInfo:
+    def get_llm_info(self) -> ProviderInfo:
         return self.llm.get_info()
 
     # ==================================================================
@@ -275,7 +250,6 @@ class Thryve:
     def _build_messages(
         self, user_message: str, memories: list[MemoryChunk],
     ) -> list[Message]:
-        """Assemble a message list incorporating memory context."""
         messages: list[Message] = []
 
         if memories:
@@ -300,10 +274,10 @@ class Thryve:
             llm=self.llm,
             tools=self._tool_registry.list_tools(),
             config=LoopConfig(
-                max_turns=self.config.agent.max_turns,
-                max_steps_per_turn=self.config.agent.max_steps_per_turn,
-                loop_detection_window=self.config.agent.loop_detection_window,
-                enable_auto_continue=self.config.agent.enable_auto_continue,
+                max_turns=self.config.agent.max_tool_iterations,
+                max_steps_per_turn=5,
+                loop_detection_window=3,
+                enable_auto_continue=True,
             ),
         )
         self.agent_orchestrator.register_agent(agent)
