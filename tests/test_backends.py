@@ -1,22 +1,21 @@
-"""Tests for the backend factory and adapter (no real API calls)."""
+"""Tests for the provider factory and adapter (no real API calls)."""
 
-from thryve.core.backends.factory import BackendFactory
-from thryve.core.backends.param import BaseBackendParam
+from thryve.providers.factory import ProviderFactory
+from thryve.providers.param import BaseProviderParam
 
 
-class TestBackendFactory:
-    def test_list_backends(self):
-        # Trigger registration.
-        import thryve.core.backends  # noqa: F401
+class TestProviderFactory:
+    def test_list_providers(self):
+        import thryve.providers  # noqa: F401 – trigger registration
 
-        names = BackendFactory.list_backends()
+        names = ProviderFactory.list_providers()
         assert "openai" in names
         assert "ollama" in names
         assert "llama_capp" in names
         assert "transformers" in names
 
-    def test_unknown_backend_raises(self):
+    def test_unknown_provider_raises(self):
         import pytest
 
-        with pytest.raises(ValueError, match="Unknown backend"):
-            BackendFactory.create("nonexistent", {})
+        with pytest.raises(ValueError, match="Unknown provider"):
+            ProviderFactory.create("nonexistent", {})

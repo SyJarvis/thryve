@@ -23,7 +23,7 @@ def get_logger(name: str) -> logging.Logger:
             logging.Formatter("[%(asctime)s] %(name)s %(levelname)s: %(message)s", datefmt="%H:%M:%S")
         )
         logger.addHandler(handler)
-        logger.setLevel(logging.INFO)
+        logger.setLevel(logging.WARNING)
     return logger
 
 
@@ -89,6 +89,27 @@ def with_retry(
 # ---------------------------------------------------------------------------
 # Misc helpers
 # ---------------------------------------------------------------------------
+
+def run_sync(coro: Any) -> Any:
+    """Run an async coroutine from a synchronous context.
+
+    Works regardless of whether there is already a running event loop in the
+    current thread.  When an event loop is running (e.g. inside an async
+    function), the coroutine is executed in a separate thread with its own
+    fresh event loop to avoid blocking or nesting.
+    """
+    import concurrent.futures
+
+    try:
+        asyncio.get_running_loop()
+        # A loop is already running – execute in a worker thread.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(asyncio.run, coro)
+            return future.result()
+    except RuntimeError:
+        # No running loop – create one in the current thread.
+        return asyncio.run(coro)
+
 
 def truncate(text: str, max_length: int = 2000, suffix: str = "...") -> str:
     """Truncate *text* to *max_length* characters, appending *suffix* if cut."""

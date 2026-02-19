@@ -1,11 +1,11 @@
 """Tests for the tool subsystem."""
 
-import asyncio
+import pytest
 
-from thryve.core.context.models import ToolCall
-from thryve.core.tools.executor import ToolExecutor
-from thryve.core.tools.models import Tool, ToolParameter, tool
-from thryve.core.tools.registry import ToolRegistry
+from thryve.context.models import ToolCall
+from thryve.tools.executor import ToolExecutor
+from thryve.tools.models import Tool, ToolParameter, tool
+from thryve.tools.registry import ToolRegistry
 
 
 class TestToolModel:
@@ -86,7 +86,8 @@ class TestToolRegistry:
 
 
 class TestToolExecutor:
-    def test_execute_sync_handler(self):
+    @pytest.mark.asyncio
+    async def test_execute_sync_handler(self):
         def add(a: int, b: int) -> int:
             return a + b
 
@@ -95,11 +96,12 @@ class TestToolExecutor:
         executor = ToolExecutor(reg)
 
         tc = ToolCall(id="tc1", name="add", arguments={"a": 3, "b": 4})
-        result = asyncio.get_event_loop().run_until_complete(executor.execute(tc))
+        result = await executor.execute(tc)
         assert result.success
         assert result.content == "7"
 
-    def test_execute_async_handler(self):
+    @pytest.mark.asyncio
+    async def test_execute_async_handler(self):
         async def multiply(a: int, b: int) -> int:
             return a * b
 
@@ -108,19 +110,21 @@ class TestToolExecutor:
         executor = ToolExecutor(reg)
 
         tc = ToolCall(id="tc2", name="multiply", arguments={"a": 5, "b": 6})
-        result = asyncio.get_event_loop().run_until_complete(executor.execute(tc))
+        result = await executor.execute(tc)
         assert result.success
         assert result.content == "30"
 
-    def test_execute_missing_tool(self):
+    @pytest.mark.asyncio
+    async def test_execute_missing_tool(self):
         reg = ToolRegistry()
         executor = ToolExecutor(reg)
         tc = ToolCall(id="tc3", name="nonexistent", arguments={})
-        result = asyncio.get_event_loop().run_until_complete(executor.execute(tc))
+        result = await executor.execute(tc)
         assert not result.success
         assert "not registered" in result.error
 
-    def test_execute_handler_error(self):
+    @pytest.mark.asyncio
+    async def test_execute_handler_error(self):
         def broken() -> None:
             raise ValueError("oops")
 
@@ -129,6 +133,6 @@ class TestToolExecutor:
         executor = ToolExecutor(reg)
 
         tc = ToolCall(id="tc4", name="broken", arguments={})
-        result = asyncio.get_event_loop().run_until_complete(executor.execute(tc))
+        result = await executor.execute(tc)
         assert not result.success
         assert "oops" in result.error

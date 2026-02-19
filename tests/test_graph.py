@@ -1,11 +1,9 @@
 """Tests for the graph/DAG workflow subsystem."""
 
-import asyncio
-
 import pytest
 
-from thryve.core.graph.graph import Graph
-from thryve.core.graph.node import FunctionNode
+from thryve.graph.graph import Graph
+from thryve.graph.node import FunctionNode
 
 
 class TestGraph:
@@ -20,12 +18,6 @@ class TestGraph:
         assert order == ["a", "b", "c"]
 
     def test_topological_sort_diamond(self):
-        """
-        A → B
-        A → C
-        B → D
-        C → D
-        """
         g = Graph()
         for name in "ABCD":
             g.add_node(FunctionNode(name, func=lambda i, n=name: n))
@@ -66,7 +58,8 @@ class TestGraph:
 
 
 class TestGraphExecution:
-    def test_simple_chain_execution(self):
+    @pytest.mark.asyncio
+    async def test_simple_chain_execution(self):
         async def step1(inputs):
             return inputs.get("x", 0) + 1
 
@@ -79,16 +72,12 @@ class TestGraphExecution:
             FunctionNode("step2", func=step2),
         )
 
-        results = asyncio.get_event_loop().run_until_complete(
-            g.execute({"x": 10})
-        )
-
+        results = await g.execute({"x": 10})
         assert results["step1"] == 11
         assert results["step2"] == 22
 
-    def test_parallel_execution(self):
-        """Nodes B and C should both receive A's output."""
-
+    @pytest.mark.asyncio
+    async def test_parallel_execution(self):
         async def a(inputs):
             return 5
 
@@ -109,10 +98,7 @@ class TestGraphExecution:
         g.add_edge("B", "D")
         g.add_edge("C", "D")
 
-        results = asyncio.get_event_loop().run_until_complete(
-            g.execute({})
-        )
-
+        results = await g.execute({})
         assert results["A"] == 5
         assert results["B"] == 15
         assert results["C"] == 25

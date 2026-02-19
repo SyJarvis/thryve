@@ -1,7 +1,7 @@
 """Tests for the context management subsystem."""
 
-from thryve.core.context.manager import ContextManager
-from thryve.core.context.models import Message
+from thryve.context.manager import ContextManager
+from thryve.context.models import Message
 
 
 class TestContextManager:
@@ -28,11 +28,9 @@ class TestContextManager:
         assert ctx.messages[0].text == "Message 1"
 
     def test_auto_compaction(self):
-        # Very low token budget forces compaction.
         ctx = ContextManager(max_tokens=5)
         ctx.add_message("system", "You are helpful.")
         ctx.add_message("user", "Tell me a very long story about everything.")
-        # After compaction, the list should be shorter or truncated.
         assert ctx.total_tokens <= 5 or len(ctx.messages) < 3
 
     def test_clear(self):
