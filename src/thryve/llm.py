@@ -1,34 +1,56 @@
-"""Top-level LLM facade – thin wrapper around :class:`BackendAdapter`."""
+"""Top-level LLM facade – create a provider from config."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, Union
 
-from thryve.config import LLMConfig
-from thryve.core.backends.adapter import BackendAdapter
+from thryve.config.schema import Config, ProviderConfig
+from thryve.providers.adapter import ProviderAdapter
+
+if TYPE_CHECKING:
+    from thryve.routing.adapter import RoutingProviderAdapter
+
+# Convenience alias used by type-annotated callers.
+LLMAdapter = Union[ProviderAdapter, "RoutingProviderAdapter"]
 
 
-def create_llm(config: LLMConfig | None = None) -> BackendAdapter:
-    """Create a :class:`BackendAdapter` from a :class:`LLMConfig`.
+def create_llm(config: Config) -> LLMAdapter:
+    """Create an LLM adapter from *config*.
 
-    If *config* is ``None``, a default ``LLMConfig`` is used.
+    When ``config.routing.auto`` is ``True``, returns a
+    :class:`RoutingProviderAdapter` that selects the model per request.
+    Otherwise returns a fixed-model :class:`ProviderAdapter`.
     """
-    if config is None:
-        config = LLMConfig()
+    import thryve.providers  # noqa: F401 — ensure providers are registered
 
-    params: dict[str, Any] = {
-        "model": config.model,
-        "temperature": config.temperature,
-    }
-    if config.api_key is not None:
-        params["api_key"] = config.api_key
-    if config.base_url is not None:
-        params["base_url"] = config.base_url
-    if config.max_tokens is not None:
-        params["max_tokens"] = config.max_tokens
-    params.update(config.extra)
+    if config.routing.auto:
+        from thryve.routing.adapter import RoutingProviderAdapter
+        return RoutingProviderAdapter(config)
 
-    # Trigger backend registration on first use
-    import thryve.core.backends  # noqa: F401
+    # Fixed-model mode.
+    provider_name, model_name = _parse_model_ref(config.agent.model)
+    provider_cfg = config.providers.get(provider_name)
+    if provider_cfg is None:
+        provider_cfg = ProviderConfig(base_url="")
 
-    return BackendAdapter(config.backend, params)
+    params: dict[str, Any] = {"model": model_name}
+    if provider_cfg.api_key:
+        params["api_key"] = provider_cfg.api_key
+    if provider_cfg.base_url:
+        params["base_url"] = provider_cfg.base_url
+    params["temperature"] = config.agent.temperature
+    if config.agent.max_tokens:
+        params["max_tokens"] = config.agent.max_tokens
+
+    return ProviderAdapter(provider_name, params)
+
+
+def _parse_model_ref(model: str) -> tuple[str, str]:
+    """Split ``'provider/model'`` into ``(provider, model)``.
+
+    If there is no slash, defaults provider to ``'openai'``.
+    """
+    if "/" in model:
+        provider, _, name = model.partition("/")
+        return provider, name
+    return "openai", model
